@@ -1,0 +1,8 @@
+リポジトリルート/
+├─ index.html
+├─ package.json
+├─ server.js
+├─ typesprict
+└─ public/
+   ├─ z.html
+   └─ x.html
