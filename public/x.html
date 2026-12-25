@@ -1,0 +1,459 @@
+<!doctype html>
+<html lang="ja">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1">
+<title>監視コンソール</title>
+<style>
+  *{box-sizing:border-box}
+  :root{--bg:#0b0c0d;--panel:#121518;--line:#1e2327;--mut:#8a949c;--fg:#eef1f3;--accent:#f4f4f2}
+  html,body{margin:0;background:var(--bg);color:var(--fg);font:14px/1.55 system-ui,-apple-system,'Hiragino Kaku Gothic ProN','Noto Sans JP',sans-serif}
+  header{display:flex;align-items:center;gap:10px;padding:10px 14px;border-bottom:1px solid var(--line);position:sticky;top:0;background:#0b0c0de6;backdrop-filter:blur(12px);z-index:10;flex-wrap:wrap}
+  .brand{font-weight:800;letter-spacing:.02em;margin-right:4px}
+  .tabs{display:flex;gap:6px;flex-wrap:wrap}
+  .tab{display:flex;align-items:center;gap:8px;padding:6px 12px;border-radius:999px;border:1px solid var(--line);background:#121518;color:#cbd2d8;cursor:pointer;font:inherit;font-size:13px}
+  .tab.on{border-color:var(--accent);color:#fff;background:#1b2025}
+  .dot{width:8px;height:8px;border-radius:50%;background:#5a626a}
+  .dot.on{background:#36d98b;box-shadow:0 0 8px #36d98b}
+  .tab small{color:var(--mut);font-size:11px}
+  .spacer{flex:1}
+  .conn{font-size:12px;color:var(--mut)}
+  .conn.on{color:#36d98b}
+  main{display:grid;grid-template-columns:minmax(260px,1fr) 370px 330px;gap:12px;padding:12px;align-items:start}
+  @media (max-width:1150px){main{grid-template-columns:1fr}}
+  .panel{background:var(--panel);border:1px solid var(--line);border-radius:14px;padding:12px}
+  .ptitle{font-size:12px;color:var(--mut);margin-bottom:8px;display:flex;align-items:center;gap:8px}
+  .chip{font-size:11px;padding:2px 8px;border-radius:999px;border:1px solid var(--line);color:#dfe4e8}
+  h3{font-size:12px;color:var(--mut);font-weight:600;margin:14px 0 8px;letter-spacing:.02em}
+  h3:first-child{margin-top:0}
+  .btns{display:flex;gap:6px;flex-wrap:wrap}
+  button,.btn{font:inherit;font-size:13px;padding:8px 12px;border-radius:10px;border:1px solid var(--line);background:#171b1f;color:#e6eaed;cursor:pointer;transition:.15s;white-space:nowrap}
+  button:hover,.btn:hover{border-color:#3a444c}
+  button.on{background:var(--accent);color:#111;border-color:var(--accent);font-weight:700}
+  button.danger{border-color:#4a2a2a;color:#ff8f8f}
+  button.danger:hover{background:#2a1414}
+  .row{display:flex;gap:6px;margin-top:8px}
+  .row input{flex:1;min-width:0;padding:8px 10px;border-radius:10px;border:1px solid var(--line);background:#0e1114;color:var(--fg);font:inherit;font-size:13px}
+  .pv{position:relative;aspect-ratio:3/4;background:#000;border-radius:10px;overflow:hidden}
+  .pv img{width:100%;height:100%;object-fit:contain;display:block}
+  #pvText{position:absolute;inset:0;display:none;align-items:center;justify-content:center;padding:18px;text-align:center;font-weight:700;font-size:clamp(18px,3.4vw,34px);white-space:pre-wrap;word-break:break-word}
+  .pv[data-mode="text"] img{display:none}
+  .pv[data-mode="text"] #pvText{display:flex}
+  .pv[data-mode="blank"] img{display:none}
+  .minis{display:grid;grid-template-columns:1fr 1fr;gap:10px;margin-top:10px}
+  .mini{aspect-ratio:4/3;background:#000;border-radius:8px;overflow:hidden}
+  .mini img{width:100%;height:100%;object-fit:cover;display:block}
+  .info{display:grid;gap:6px;font-size:13px}
+  .irow{display:grid;grid-template-columns:92px 1fr;gap:8px;align-items:start}
+  .irow .k{color:var(--mut);font-size:12px;padding-top:1px}
+  .irow .v{word-break:break-word}
+  .irow .v a{color:#9fd0ff}
+  .irow .v.small{font-size:11px;color:#aab3ba}
+  .ok{color:#36d98b}.bad{color:#ff8f8f}
+  .notice{font-size:12px;color:#ffb86b;margin-top:8px}
+  .files{display:grid;gap:6px}
+  .files a{display:flex;justify-content:space-between;gap:8px;padding:8px 10px;border-radius:10px;border:1px solid var(--line);background:#0e1114;color:#dfe4e8;text-decoration:none;font-size:12px}
+  .files a:hover{border-color:#3a444c}
+  .snapsWrap{margin:0 12px 12px}
+  .snaps{display:flex;gap:8px;overflow-x:auto;padding-bottom:4px}
+  .snap{flex:0 0 auto;width:110px;text-decoration:none;color:var(--mut);font-size:11px}
+  .snap img{width:110px;height:82px;object-fit:cover;border-radius:8px;border:1px solid var(--line);display:block;background:#000}
+  .snap span{display:block;text-align:center;margin-top:2px}
+</style>
+</head>
+<body>
+<header>
+  <div class="brand">監視コンソール</div>
+  <div id="tabs" class="tabs"></div>
+  <div class="spacer"></div>
+  <span id="conn" class="conn">接続中…</span>
+  <button id="btnDel" class="danger">この端末を削除</button>
+</header>
+
+<main>
+  <section class="panel">
+    <div class="ptitle">表示中の画面 <span id="pvMode" class="chip">—</span></div>
+    <div class="pv" id="pv" data-mode="cam">
+      <img id="pvImg" alt="">
+      <div id="pvText"></div>
+    </div>
+    <div class="minis">
+      <div><div class="ptitle">カメラ（常時）</div><div class="mini"><img id="miniCam" alt=""></div></div>
+      <div><div class="ptitle">画面共有</div><div class="mini"><img id="miniScr" alt=""></div></div>
+    </div>
+  </section>
+
+  <section class="panel">
+    <h3>表示を切り替える</h3>
+    <div class="btns" id="modeBtns">
+      <button data-mode="cam">カメラ</button>
+      <button data-mode="image">画像</button>
+      <button data-mode="text">文字</button>
+      <button data-mode="blank">黒画面</button>
+    </div>
+    <div class="row">
+      <label class="btn">画像を選ぶ<input id="imgPick" type="file" accept="image/*" hidden></label>
+      <input id="textIn" placeholder="表示する文字">
+      <button id="textSend">送信</button>
+    </div>
+
+    <h3>カメラ</h3>
+    <div class="btns">
+      <button id="btnFront">内カメラ</button>
+      <button id="btnBack">外カメラ</button>
+      <button id="btnTorch">ライト OFF</button>
+    </div>
+
+    <h3>自動撮影の間隔</h3>
+    <div class="btns" id="capBtns">
+      <button data-ms="1000">1秒</button>
+      <button data-ms="2000">2秒</button>
+      <button data-ms="5000">5秒</button>
+      <button data-ms="10000">10秒</button>
+      <button data-ms="0">停止</button>
+    </div>
+
+    <h3>端末を操作</h3>
+    <div class="btns">
+      <button id="btnLock">操作ロック</button>
+      <button id="btnUnlock">ロック解除</button>
+      <button id="btnVib">バイブ</button>
+    </div>
+    <div class="row">
+      <input id="urlIn" placeholder="https://example.com">
+      <button id="btnOpen">開く</button>
+    </div>
+
+    <h3>メッセージ</h3>
+    <div class="row">
+      <input id="msgIn" placeholder="端末に出すメッセージ">
+      <button id="btnToast">表示</button>
+      <button id="btnSay">読み上げ</button>
+    </div>
+
+    <h3>音声</h3>
+    <div class="btns">
+      <button id="btnListen">zの音声を聞く</button>
+      <button id="btnTalk">zに話しかける</button>
+    </div>
+    <div id="notice" class="notice"></div>
+  </section>
+
+  <section class="panel">
+    <div class="ptitle">端末情報</div>
+    <div id="info" class="info"></div>
+    <div class="ptitle" style="margin-top:14px">端末の写真・動画</div>
+    <div id="files" class="files"></div>
+  </section>
+</main>
+
+<section class="panel snapsWrap">
+  <div class="ptitle">自動撮影の履歴 <span id="snapCount" class="chip"></span></div>
+  <div id="snaps" class="snaps"></div>
+</section>
+
+<script>
+(function () {
+  'use strict';
+  const $ = s => document.querySelector(s);
+  const WS_URL = (location.protocol === 'https:' ? 'wss://' : 'ws://') + location.host;
+  const esc = s => String(s).replace(/[&<>"']/g, c => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' }[c]));
+  const MODE_LABEL = { cam: 'カメラ', image: '画像', text: '文字', blank: '黒画面' };
+  const fmtTime = t => t ? new Date(t).toLocaleString('ja-JP', { month: '2-digit', day: '2-digit', hour: '2-digit', minute: '2-digit', second: '2-digit' }) : '—';
+
+  function b64Bytes(s) { const bin = atob(s); const u = new Uint8Array(bin.length); for (let i = 0; i < bin.length; i++) u[i] = bin.charCodeAt(i); return u; }
+  const blobB64 = b => new Promise(r => { const fr = new FileReader(); fr.onload = () => r(String(fr.result).split(',')[1] || ''); fr.readAsDataURL(b); });
+  const pickMime = () => ['audio/webm;codecs=opus', 'audio/webm', 'audio/mp4'].find(t => window.MediaRecorder && MediaRecorder.isTypeSupported(t)) || '';
+
+  function safeHttpUrl(raw) {
+    try {
+      const u = new URL(String(raw || ''));
+      return (u.protocol === 'http:' || u.protocol === 'https:') ? u.href : '';
+    } catch {
+      return '';
+    }
+  }
+
+  class LiveAudio {
+    constructor() { this.el = new Audio(); this.el.autoplay = true; this.el.playsInline = true; this.ms = null; this.sb = null; this.q = []; this.url = null; }
+    start(mime) {
+      this.stop();
+      if (typeof MediaSource === 'undefined') return false;
+      const m = MediaSource.isTypeSupported(mime) ? mime : (MediaSource.isTypeSupported('audio/webm;codecs=opus') ? 'audio/webm;codecs=opus' : '');
+      if (!m) return false;
+      this.ms = new MediaSource();
+      this.url = URL.createObjectURL(this.ms);
+      this.sb = null; this.q = [];
+      this.el.src = this.url;
+      this.ms.addEventListener('sourceopen', () => {
+        try {
+          this.sb = this.ms.addSourceBuffer(m);
+          this.sb.addEventListener('updateend', () => { this.trim(); this.pump(); });
+        } catch (e) { this.sb = null; }
+        this.pump();
+      }, { once: true });
+      this.el.play().catch(() => {});
+      return true;
+    }
+    push(b64) { this.q.push(b64Bytes(b64)); if (this.q.length > 80) this.q.splice(0, this.q.length - 80); this.pump(); }
+    pump() { if (!this.sb || this.sb.updating || !this.q.length) return; try { this.sb.appendBuffer(this.q.shift()); } catch (e) { this.q = []; } }
+    trim() { if (!this.sb || this.sb.updating) return; const b = this.sb.buffered; if (b.length && this.el.currentTime > b.start(0) + 25) { try { this.sb.remove(b.start(0), this.el.currentTime - 10); } catch (e) {} } }
+    stop() { try { this.el.pause(); } catch (e) {} if (this.url) { URL.revokeObjectURL(this.url); this.url = null; } this.ms = null; this.sb = null; this.q = []; }
+  }
+  const live = new LiveAudio();
+
+  let ws = null, devices = {}, cur = null, lastImage = null;
+  let listening = false, talking = false, talkRec = null, talkStream = null;
+
+  function connect() {
+    ws = new WebSocket(WS_URL);
+    ws.onopen = () => { $('#conn').textContent = '接続済み'; $('#conn').classList.add('on'); ws.send(JSON.stringify({ t: 'hello', role: 'host' })); };
+    ws.onclose = () => { $('#conn').textContent = '再接続中…'; $('#conn').classList.remove('on'); setTimeout(connect, 1500); };
+    ws.onmessage = e => { let m; try { m = JSON.parse(e.data); } catch { return; } onServer(m); };
+  }
+  function sendCmdRaw(body) { if (!ws || ws.readyState !== 1 || !cur) return; ws.send(JSON.stringify({ t: 'cmd', deviceId: cur, body })); }
+  function sendCmd(body) {
+    sendCmdRaw(body);
+    const d = curDev();
+    if (d) {
+      if (body.cmd === 'screen') d.screen = { mode: body.mode, payload: body.payload == null ? null : body.payload };
+      if (body.cmd === 'capture') d.capInterval = body.ms;
+    }
+    syncCtl(); paintFrames();
+  }
+
+  function onServer(m) {
+    if (m.t === 'devices') {
+      const next = {};
+      for (const d of m.list) { next[d.id] = Object.assign(devices[d.id] || {}, d); next[d.id].snaps = next[d.id].snaps || []; next[d.id].files = next[d.id].files || []; }
+      devices = next;
+      if (!cur || !devices[cur]) cur = m.list.length ? m.list[0].id : null;
+      renderAll();
+      return;
+    }
+    if (m.t !== 'ev') return;
+    const d = devices[m.deviceId]; if (!d) return;
+    const b = m.body;
+    switch (b.t) {
+      case 'state':
+        d.state = Object.assign({}, d.state, b.state);
+        if (d.id === cur) { renderInfo(); syncCtl(); }
+        break;
+      case 'frame':
+        if (b.kind === 'cam') d.cam = b.data; else d.scr = b.data;
+        if (d.id === cur) paintFrames();
+        break;
+      case 'snap':
+        d.snaps.unshift({ t: Date.now(), data: b.data });
+        if (d.snaps.length > 60) d.snaps.pop();
+        if (d.id === cur) renderSnaps();
+        break;
+      case 'files':
+        d.files = b.files || [];
+        if (d.id === cur) renderFiles();
+        break;
+      case 'presence':
+        d.online = !!b.online; d.lastSeen = b.lastSeen || d.lastSeen;
+        renderTabs(); if (d.id === cur) renderInfo();
+        break;
+      case 'notice': note(b.text); break;
+      case 'audio': if (d.id === cur && listening) live.push(b.data); break;
+    }
+  }
+
+  function curDev() { return cur ? devices[cur] : null; }
+  let noteT = 0;
+  function note(text) { $('#notice').textContent = text || ''; clearTimeout(noteT); noteT = setTimeout(() => { $('#notice').textContent = ''; }, 6000); }
+
+  function renderAll() { renderTabs(); paintFrames(); renderInfo(); renderSnaps(); renderFiles(); syncCtl(); }
+
+  function renderTabs() {
+    const el = $('#tabs'); el.innerHTML = '';
+    const list = Object.keys(devices).map(id => devices[id]);
+    if (!list.length) { el.innerHTML = '<span style="color:#8a949c;font-size:12px">待機中の端末はありません（端末側で /z を開いてください）</span>'; return; }
+    for (const d of list) {
+      const b = document.createElement('button');
+      b.className = 'tab' + (d.id === cur ? ' on' : '');
+      b.innerHTML = '<span class="dot ' + (d.online ? 'on' : '') + '"></span>' + esc(d.name) + '<small>' + (d.online ? 'オンライン' : 'オフライン') + '</small>';
+      b.onclick = () => { if (cur !== d.id) { leaveAudio(); cur = d.id; renderAll(); } };
+      el.appendChild(b);
+    }
+  }
+
+  function showImg(el, src) {
+    if (!src) { el.style.visibility = 'hidden'; return; }
+    if (el.getAttribute('src') !== src) el.setAttribute('src', src);
+    el.style.visibility = 'visible';
+  }
+
+  function paintFrames() {
+    const d = curDev();
+    const pv = $('#pv'), img = $('#pvImg'), txt = $('#pvText'), mc = $('#miniCam'), ms = $('#miniScr');
+    if (!d) { pv.dataset.mode = 'blank'; txt.textContent = ''; $('#pvMode').textContent = '—'; showImg(img, null); showImg(mc, null); showImg(ms, null); return; }
+    const mode = (d.screen && d.screen.mode) || 'cam';
+    pv.dataset.mode = mode;
+    $('#pvMode').textContent = MODE_LABEL[mode] || mode;
+    if (mode === 'text') txt.textContent = (d.screen && d.screen.payload) || '';
+    const src = mode === 'cam' ? d.cam : mode === 'image' ? (d.screen && d.screen.payload) : null;
+    showImg(img, src);
+    showImg(mc, d.cam);
+    showImg(ms, d.scr);
+  }
+
+  function renderInfo() {
+    const d = curDev(), el = $('#info');
+    if (!d) { el.innerHTML = '<div class="irow"><span class="k">状態</span><span class="v">端末が接続されていません</span></div>'; return; }
+    const s = d.state || {}, i = d.info || {};
+    const batt = s.battery == null ? '取得不可' : s.battery + '%・' + (s.charging ? '充電中' : '放電中');
+    let geo = '未取得';
+    if (s.geo) geo = s.geo.error ? esc(s.geo.error) : '<a target="_blank" rel="noopener noreferrer" href="https://www.google.com/maps?q=' + encodeURIComponent(s.geo.lat) + ',' + encodeURIComponent(s.geo.lon) + '">' + esc(s.geo.lat) + ', ' + esc(s.geo.lon) + '（±' + esc(s.geo.acc) + 'm）</a>';
+    const ss = { on: '共有中', off: '停止', denied: '拒否', unsupported: '非対応' }[s.screenShare] || s.screenShare || '—';
+    const rows = [
+      ['接続状態', d.online ? '<span class="ok">オンライン</span>' : '<span class="bad">オフライン</span>（最終: ' + fmtTime(d.lastSeen) + '）'],
+      ['バッテリー', batt],
+      ['位置情報', geo],
+      ['カメラ', s.cam ? (s.facing === 'environment' ? '背面（外カメ）' : '前面（内カメ）') : '未取得'],
+      ['ライト', s.torch ? 'ON' : 'OFF'],
+      ['画面共有', ss],
+      ['マイク', s.mic ? '接続中' : '未接続'],
+      ['電話番号', esc(s.phone == null ? '取得不可' : String(s.phone))],
+      ['自動撮影', d.capInterval > 0 ? (d.capInterval / 1000) + '秒ごと' : '停止'],
+      ['初回接続', fmtTime(d.firstSeen)],
+      ['端末', esc(i.screen || '') + ' / DPR ' + esc(String(i.dpr == null ? '' : i.dpr)) + ' / コア ' + esc(String(i.cores == null ? '—' : i.cores)) + ' / メモリ ' + (i.memory ? i.memory + 'GB' : '—') + ' / 言語 ' + esc(i.lang || '') + ' / TZ ' + esc(i.tz || '') + ' / 回線 ' + esc(i.net || '—')],
+    ];
+    el.innerHTML = rows.map(r => '<div class="irow"><span class="k">' + r[0] + '</span><span class="v">' + r[1] + '</span></div>').join('')
+      + '<div class="irow"><span class="k">UserAgent</span><span class="v small">' + esc(i.ua || '') + '</span></div>';
+  }
+
+  function renderSnaps() {
+    const d = curDev(), el = $('#snaps'); el.innerHTML = '';
+    $('#snapCount').textContent = d ? d.snaps.length + '枚' : '';
+    if (!d) return;
+    for (const s of d.snaps) {
+      const a = document.createElement('a');
+      a.className = 'snap'; a.href = s.data; a.target = '_blank'; a.rel = 'noopener noreferrer';
+      a.download = 'snap_' + new Date(s.t).toISOString().replace(/[:.]/g, '-') + '.jpg';
+      a.innerHTML = '<img src="' + esc(s.data) + '" alt=""><span>' + fmtTime(s.t) + '</span>';
+      el.appendChild(a);
+    }
+  }
+
+  function renderFiles() {
+    const d = curDev(), el = $('#files');
+    if (!d || !d.files.length) { el.innerHTML = '<div style="font-size:12px;color:#8a949c">まだ写真・動画は共有されていません（z側で「写真・動画を許可」をタップ）</div>'; return; }
+    el.innerHTML = '';
+    d.files.forEach((f, idx) => {
+      const a = document.createElement('a');
+      a.href = f.data; a.download = f.name || ('file_' + idx);
+      a.innerHTML = '<span>' + esc(f.name || 'file') + '</span><span>' + Math.round((f.data ? f.data.length * 0.75 : 0) / 1024) + ' KB・保存</span>';
+      el.appendChild(a);
+    });
+  }
+
+  function syncCtl() {
+    const d = curDev(), s = d ? (d.state || {}) : {};
+    document.querySelectorAll('#modeBtns button').forEach(b => b.classList.toggle('on', !!d && ((d.screen && d.screen.mode) || 'cam') === b.dataset.mode));
+    document.querySelectorAll('#capBtns button').forEach(b => b.classList.toggle('on', !!d && Number(b.dataset.ms) === (d.capInterval == null ? 2000 : d.capInterval)));
+    $('#btnTorch').textContent = s.torch ? 'ライト ON' : 'ライト OFF';
+    $('#btnTorch').classList.toggle('on', !!s.torch);
+    $('#btnListen').classList.toggle('on', listening);
+    $('#btnListen').textContent = listening ? 'zの音声を聞く（停止）' : 'zの音声を聞く';
+    $('#btnTalk').classList.toggle('on', talking);
+    $('#btnTalk').textContent = talking ? 'zに話しかける（停止）' : 'zに話しかける';
+  }
+
+  const fileToDataURL = f => new Promise(r => { const fr = new FileReader(); fr.onload = () => r(fr.result); fr.readAsDataURL(f); });
+  function shrink(dataURL, maxW, q) {
+    return new Promise(res => {
+      const im = new Image();
+      im.onload = () => {
+        const k = Math.min(1, maxW / im.width);
+        if (k === 1) return res(dataURL);
+        const c = document.createElement('canvas');
+        c.width = Math.round(im.width * k); c.height = Math.round(im.height * k);
+        c.getContext('2d').drawImage(im, 0, 0, c.width, c.height);
+        res(c.toDataURL('image/jpeg', q));
+      };
+      im.onerror = () => res(dataURL);
+      im.src = dataURL;
+    });
+  }
+
+  document.querySelectorAll('#modeBtns button').forEach(b => b.onclick = () => {
+    const mode = b.dataset.mode;
+    sendCmd({ cmd: 'screen', mode: mode, payload: mode === 'text' ? $('#textIn').value || '' : mode === 'image' ? lastImage : null });
+  });
+  $('#imgPick').onchange = async e => {
+    const f = e.target.files[0]; if (!f) return;
+    lastImage = await shrink(await fileToDataURL(f), 1280, 0.82);
+    sendCmd({ cmd: 'screen', mode: 'image', payload: lastImage });
+    e.target.value = '';
+  };
+  $('#textSend').onclick = () => sendCmd({ cmd: 'screen', mode: 'text', payload: $('#textIn').value || '' });
+  $('#btnFront').onclick = () => sendCmd({ cmd: 'facing', facing: 'user' });
+  $('#btnBack').onclick = () => sendCmd({ cmd: 'facing', facing: 'environment' });
+  $('#btnTorch').onclick = () => sendCmd({ cmd: 'torch', on: !(curDev() && curDev().state && curDev().state.torch) });
+  document.querySelectorAll('#capBtns button').forEach(b => b.onclick = () => sendCmd({ cmd: 'capture', ms: Number(b.dataset.ms) }));
+  $('#btnLock').onclick = () => sendCmd({ cmd: 'lock', on: true });
+  $('#btnUnlock').onclick = () => sendCmd({ cmd: 'lock', on: false });
+  $('#btnVib').onclick = () => sendCmd({ cmd: 'vibrate' });
+  $('#btnOpen').onclick = () => {
+    const u = safeHttpUrl($('#urlIn').value.trim());
+    if (!u) { note('http:// または https:// のURLを入力してください'); return; }
+    sendCmd({ cmd: 'openurl', url: u });
+  };
+  $('#btnToast').onclick = () => { const t = $('#msgIn').value.trim(); if (t) sendCmd({ cmd: 'toast', text: t }); };
+  $('#btnSay').onclick = () => { const t = $('#msgIn').value.trim(); if (t) sendCmd({ cmd: 'say', text: t }); };
+
+  $('#btnDel').onclick = () => {
+    const d = curDev(); if (!d || !ws || ws.readyState !== 1) return;
+    if (!confirm(d.name + ' を一覧から削除しますか？（端末側の監視も終了します）')) return;
+    leaveAudio();
+    ws.send(JSON.stringify({ t: 'del', deviceId: d.id }));
+  };
+
+  $('#btnListen').onclick = () => {
+    if (listening) { listening = false; live.stop(); sendCmdRaw({ cmd: 'listenstop' }); syncCtl(); return; }
+    if (!live.start('audio/webm;codecs=opus')) { note('このブラウザは音声ストリーム再生 (MediaSource) に非対応です'); return; }
+    listening = true;
+    sendCmdRaw({ cmd: 'listen' });
+    syncCtl();
+  };
+
+  $('#btnTalk').onclick = async () => {
+    if (talking) {
+      talking = false;
+      if (talkRec) { try { talkRec.stop(); } catch (e) {} talkRec = null; }
+      if (talkStream) { talkStream.getTracks().forEach(t => t.stop()); talkStream = null; }
+      sendCmdRaw({ cmd: 'talkstop' });
+      syncCtl(); return;
+    }
+    try { talkStream = await navigator.mediaDevices.getUserMedia({ audio: { echoCancellation: true, noiseSuppression: true } }); }
+    catch (e) { note('このPCのマイクを使えません: ' + (e.name || e)); return; }
+    const mime = pickMime();
+    try { talkRec = new MediaRecorder(talkStream, mime ? { mimeType: mime } : undefined); } catch (e) { note('録音を開始できません: ' + (e.name || e)); return; }
+    talking = true;
+    sendCmdRaw({ cmd: 'talkstart', mime: talkRec.mimeType || mime || 'audio/webm;codecs=opus' });
+    talkRec.ondataavailable = async ev => {
+      if (!ev.data || !ev.data.size) return;
+      sendCmdRaw({ cmd: 'talk', data: await blobB64(ev.data) });
+    };
+    talkRec.start(800);
+    syncCtl();
+  };
+
+  function leaveAudio() {
+    if (listening) { listening = false; live.stop(); sendCmdRaw({ cmd: 'listenstop' }); }
+    if (talking) {
+      talking = false;
+      if (talkRec) { try { talkRec.stop(); } catch (e) {} talkRec = null; }
+      if (talkStream) { talkStream.getTracks().forEach(t => t.stop()); talkStream = null; }
+      sendCmdRaw({ cmd: 'talkstop' });
+    }
+  }
+
+  connect();
+})();
+</script>
+</body>
+</html>
